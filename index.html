@@ -1,0 +1,515 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Ventana de Vuelo</title>
+<meta name="description" content="App de parapente: marca tu despegue y recibe el veredicto, la mejor ventana, las franjas con ascenso en m/s y la recomendación de vuelo desde ECMWF, GFS e ICON.">
+<meta name="theme-color" content="#1f63c6">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Ventana de Vuelo">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#eaf3fb,#0e2233);--card:light-dark(#ffffff,#15304a);--box:light-dark(#d3e5f5,#18344c);--ink:light-dark(#0b2236,#eaf3fb);--mut:light-dark(#3e5a72,#a9bfd2);--line:light-dark(#cfdeec,#264561);--sky:light-dark(#1f63c6,#8bb8f0);--onsky:light-dark(#ffffff,#0e2233);--sail:#ff5a36;--g:light-dark(#1e7f45,#5cc98a);--y:light-dark(#b07800,#f2b53a);--r:light-dark(#c8372d,#ff7a6b);--n:light-dark(#b9cfe3,#2c4a63)}
+*{box-sizing:border-box;min-width:0}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif;overflow-x:clip;padding-bottom:calc(72px + env(safe-area-inset-bottom))}
+h1,h2,h3{font-family:"Barlow Condensed",Inter,sans-serif;line-height:1.05;margin:0}
+button,select,input{font:inherit;font-size:16px;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid var(--sail);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+.wrap{max-width:760px;margin:0 auto;padding:0 12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px;margin-top:12px}
+.g{background:var(--g)}.y{background:var(--y)}.r{background:var(--r)}.n{background:var(--n)}
+.dot{display:inline-block;width:12px;height:12px;border-radius:50%;flex:none}
+.small{font-size:12.5px;color:var(--mut);margin:8px 0 0}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+
+<style>
+header{background:#1f63c6;color:#fff;padding:calc(env(safe-area-inset-top) + 10px) 0 10px}
+header .wrap{display:flex;align-items:center;gap:10px}
+header h1{font-size:26px}
+header p{margin:0;font-size:12.5px;opacity:.85}
+header .grow{flex:1}
+.ib{width:44px;height:44px;border-radius:12px;border:0;background:#ffffff26;color:#fff;display:grid;place-items:center;font-size:20px}
+</style>
+<header>
+  <div class="wrap">
+    <svg width="34" height="34" viewBox="0 0 64 64" aria-hidden="true"><path d="M6 24 Q32 6 58 24 L52 28 Q32 16 12 28Z" fill="#ff5a36"/><path d="M12 28 L30 50 M52 28 L34 50 M32 22 L32 50" stroke="#fff" stroke-width="2"/><circle cx="32" cy="53" r="4" fill="#fff"/></svg>
+    <div class="grow"><h1>Ventana de Vuelo</h1><p id="hSite">Pronóstico de parapente</p></div>
+    <button class="ib" id="bRef" aria-label="Actualizar pronóstico">↻</button>
+  </div>
+</header>
+
+<main class="wrap">
+<!-- ================= PRONÓSTICO ================= -->
+<section id="vPron">
+<style>
+.daynav{display:flex;align-items:center;gap:8px;margin-top:12px}
+.daynav .arr{width:48px;height:48px;border-radius:14px;border:1px solid var(--line);background:var(--card);font-size:22px;color:var(--sky);font-weight:700}
+.daynav .arr:disabled{color:var(--n);opacity:.7}
+.daynav .mid{flex:1;text-align:center}
+.daynav .mid b{display:block;font:700 24px "Barlow Condensed",sans-serif}
+.daynav .mid span{font-size:12.5px;color:var(--mut)}
+.pills{display:grid;grid-template-columns:repeat(auto-fit,minmax(70px,1fr));gap:6px;margin-top:10px}
+.pill{border:2px solid transparent;border-radius:12px;background:var(--card);padding:6px 4px;min-height:44px;font-size:12.5px;display:flex;flex-direction:column;align-items:center;gap:2px}
+.pill.on{border-color:var(--sky)}
+.pill b{font-size:13px}
+.verdict{display:flex;gap:14px;align-items:center}
+.vb{flex:none;border-radius:14px;color:#fff;padding:10px 14px;font:700 26px "Barlow Condensed",sans-serif;min-width:96px;text-align:center}
+.vb.y{color:#1d1400}
+.verdict h2{font-size:28px}
+.verdict p{margin:2px 0 0;color:var(--mut)}
+.reco{margin:12px 0 0;font-size:15.5px}
+.reco b{font-weight:600}
+.facts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-top:12px}
+.fact{background:var(--box);border-radius:12px;padding:8px 10px}
+.fact small{display:block;font-size:12px;color:var(--mut)}
+.fact b{font:700 20px "Barlow Condensed",sans-serif}
+@media(max-width:420px){.facts{grid-template-columns:repeat(2,minmax(0,1fr))}}
+</style>
+  <div class="daynav">
+    <button class="arr" id="bPrev" aria-label="Día anterior">‹</button>
+    <div class="mid"><b id="dName">—</b><span id="dSun"></span></div>
+    <button class="arr" id="bNext" aria-label="Día siguiente">›</button>
+  </div>
+  <div class="pills" id="pills"></div>
+
+  <div class="card" id="cVerdict">
+    <div class="verdict"><div class="vb n" id="vBadge">…</div><div><h2 id="vTitle">Cargando</h2><p id="vWin"></p></div></div>
+    <p class="reco" id="vReco">Consultando ECMWF, GFS e ICON para tu despegue.</p>
+    <div class="facts" id="vFacts"></div>
+  </div>
+
+<style>
+.strip{display:flex;gap:4px;overflow-x:auto;padding:4px 2px 6px;scroll-snap-type:x proximity}
+.hr{flex:none;width:52px;border-radius:12px;border:2px solid transparent;background:var(--bg);text-align:center;padding:6px 2px;font-size:12px;scroll-snap-align:start}
+.hr.on{border-color:var(--ink)}
+.hr .bw{height:44px;display:flex;align-items:flex-end;justify-content:center;margin:4px 0}
+.hr .bar{width:22px;border-radius:5px}
+.hr .ar{display:inline-block;font-size:16px;line-height:1}
+.hr b{display:block;font-size:13.5px}
+.hr small{color:var(--mut);display:block}
+.legend{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:12px;color:var(--mut);margin-top:6px}
+.legend span{display:flex;align-items:center;gap:5px}
+.card h3{font-size:22px;margin-bottom:6px}
+</style>
+  <div class="card">
+    <h3>Hora a hora</h3>
+    <div class="strip" id="strip" role="list"></div>
+    <div class="legend"><span><i class="dot g"></i>Volable</span><span><i class="dot y"></i>Precaución</span><span><i class="dot r"></i>No volar</span><span>Flecha: hacia dónde va el viento · km/h · m/s de ascenso</span></div>
+  </div>
+
+<style>
+.det .tp{font-weight:700;margin:2px 0 6px}
+.why{margin:4px 0 10px;padding-left:20px}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:13px}
+th,td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+th:first-child,td:first-child{text-align:left}
+thead th{color:var(--mut);font-weight:600}
+</style>
+  <div class="card det" id="cDet" hidden>
+    <h3 id="dTitle"></h3>
+    <div class="tp" id="dType"></div>
+    <ul class="why" id="dWhy"></ul>
+    <div class="scroll"><table id="dTab"></table></div>
+  </div>
+
+<style>
+.fr{border-radius:14px;border:1px solid var(--line);background:var(--card);padding:12px 14px;margin-top:10px;border-left:7px solid var(--n)}
+.fr.g{border-left-color:var(--g);background:var(--card)}.fr.y{border-left-color:var(--y);background:var(--card)}.fr.r{border-left-color:var(--r);background:var(--card)}
+.fr .top{display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap}
+.fr h4{margin:0;font-size:16px}
+.fr .st{font-weight:700;font-size:13.5px;display:flex;align-items:center;gap:6px}
+.fr .tp{font-weight:600;margin:4px 0 6px}
+.nums{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin:6px 0}
+.nums div{background:var(--box);border-radius:10px;padding:6px 8px}
+.nums small{display:block;font-size:11.5px;color:var(--mut)}
+.nums b{font-size:15px;font-variant-numeric:tabular-nums}
+@media(max-width:420px){.nums{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.fr p{margin:4px 0 0;font-size:14.5px}
+.sec{margin:18px 2px 0;font:700 22px "Barlow Condensed",sans-serif}
+</style>
+  <h3 class="sec">Franjas del día</h3>
+  <div id="franjas"></div>
+
+<style>
+.sum{margin:0;padding-left:20px;display:grid;gap:6px}
+.foot{font-size:12.5px;color:var(--mut)}
+.foot a{color:var(--sky);font-weight:600}
+.foot p{margin:6px 0}
+</style>
+  <div class="card">
+    <h3>Lectura del día</h3>
+    <ul class="sum" id="vSum"></ul>
+  </div>
+  <div class="card foot">
+    <p><a id="lWindy" href="https://www.windy.com" target="_blank" rel="noopener">Abrir este punto en Windy</a> · <a href="https://open-meteo.com" target="_blank" rel="noopener">Datos: Open-Meteo</a></p>
+    <p>Modelos ECMWF IFS, GFS e ICON combinados. El ascenso en m/s es lo que se podría subir en la mejor térmica, descontando el hundimiento del ala (≈1 m/s), estimado con la velocidad convectiva w*. El techo sale de la burbuja seca desde el valle contra el perfil de temperatura y la base de nube.</p>
+    <p>Es una ayuda para decidir: la manga, las nubes, los pilotos locales y tu criterio en el despegue mandan.</p>
+    <p id="upd"></p>
+  </div>
+</section>
+
+<!-- ================= DESPEGUE ================= -->
+<section id="vSite" hidden>
+<style>
+#map{height:52vh;min-height:300px;border-radius:16px;border:1px solid var(--line);margin-top:12px;z-index:0}
+.pin span{display:grid;place-items:center;width:30px;height:30px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);color:#fff;font:700 13px Inter,sans-serif;border:2px solid #fff;box-shadow:0 2px 6px #0006}
+.pin span b{transform:rotate(45deg)}
+.seg{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 10px}
+.seg button{flex:1 1 auto;min-height:44px;padding:8px 12px;border-radius:10px;border:1px solid var(--line);background:var(--card);font-size:14px;font-weight:600}
+.seg button.on{background:#1f63c6;color:#fff;border-color:#1f63c6}
+.grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+label{display:block;font-size:13px;color:var(--mut);font-weight:600}
+label input,label select{display:block;width:100%;margin-top:4px;min-height:44px;padding:8px 10px;border-radius:10px;border:1px solid var(--line);background:var(--bg)}
+.sfacts{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px;color:var(--mut);margin-top:10px}
+.sfacts b{color:var(--ink)}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.row button{min-height:44px;padding:8px 12px;border-radius:10px;border:1px solid var(--line);background:var(--card);font-weight:600;font-size:14px}
+.chips{display:flex;gap:6px;overflow-x:auto;padding:2px 0 4px;margin-top:10px}
+.chip{flex:none;display:flex;align-items:center;border:1px solid var(--line);border-radius:999px;background:var(--bg);font-size:13px}
+.chip button{border:0;background:none;min-height:40px;padding:4px 10px}
+.chip .x{padding:4px 12px 4px 2px;color:var(--mut)}
+.go{width:100%;min-height:52px;margin-top:12px;border:0;border-radius:12px;background:var(--sail);color:#fff;font-weight:700;font-size:17px}
+.go:disabled{opacity:.6}
+</style>
+  <div id="map" role="application" aria-label="Mapa para marcar despegue y aterrizaje"></div>
+  <div class="card">
+    <div class="seg" role="group" aria-label="Qué marcar al tocar el mapa">
+      <button id="mDesp" class="on">Tocar = despegue</button>
+      <button id="mAter">Tocar = aterrizaje</button>
+    </div>
+    <div class="grid2">
+      <label>Nombre del sitio<input id="sName" autocomplete="off"></label>
+      <label>El despegue mira al<select id="sOri"></select></label>
+      <label>Tu nivel<select id="sLvl"><option value="princ">Principiante</option><option value="inter">Intermedio</option><option value="avanz">Avanzado</option></select></label>
+      <label>Altura despegue (m)<input id="sAlt" type="number" inputmode="numeric"></label>
+    </div>
+    <div class="sfacts" id="sFacts"></div>
+    <div class="row">
+      <button id="bGps">📍 Estoy en el despegue</button>
+      <button id="bSave">Guardar sitio</button>
+      <button id="bNoLand">Quitar aterrizaje</button>
+    </div>
+    <div class="chips" id="chips"></div>
+    <button class="go" id="bGo">Analizar este despegue</button>
+    <p class="small">Toca el mapa para mover el despegue (D). El aterrizaje (A) es opcional: con él la app calcula la térmica desde el valle y el viento a la altura real del despegue.</p>
+  </div>
+</section>
+</main>
+
+<style>
+nav.tabs{position:fixed;left:0;right:0;bottom:0;background:var(--card);border-top:1px solid var(--line);display:flex;padding-bottom:env(safe-area-inset-bottom);z-index:10}
+nav.tabs button{flex:1;min-height:60px;border:0;background:none;font-size:13px;font-weight:600;color:var(--mut);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px}
+nav.tabs button span{font-size:20px;line-height:1}
+nav.tabs button.on{color:var(--sky)}
+</style>
+<nav class="tabs" aria-label="Secciones">
+  <button id="tPron" class="on"><span>☁</span>Pronóstico</button>
+  <button id="tSite"><span>⛰</span>Despegue</button>
+</nav>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+{
+const $=s=>document.querySelector(s);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const r=x=>x==null||isNaN(x)?'–':Math.round(x);
+const rg=(a,b)=>r(a)===r(b)?`${r(a)}`:`${r(a)}–${r(b)}`;
+const ms=w=>w>0?w.toFixed(1).replace('.',',')+' m/s':'0 m/s';
+const MODELS=[['ecmwf_ifs025','ECMWF'],['gfs_seamless','GFS'],['icon_seamless','ICON']];
+const LEV=[950,925,900,850,800,700,600];
+const DIRS=[['Norte',0],['Noreste',45],['Este',90],['Sureste',135],['Sur',180],['Suroeste',225],['Oeste',270],['Noroeste',315]];
+const PT=['N','NE','E','SE','S','SO','O','NO'];
+const LV={princ:{n:'Principiante',max:15,gust:20,gd:7,w:2.0},inter:{n:'Intermedio',max:22,gust:28,gd:11,w:2.8},avanz:{n:'Avanzado',max:28,gust:36,gd:15,w:4}};
+const FR=[['Temprano',0,11],['Mediodía',11,15],['Tarde',15,18],['Atardecer',18,24]];
+const K='vv1_';
+const load=(k,d)=>{try{const v=localStorage.getItem(K+k);return v?JSON.parse(v):d}catch(e){return d}};
+const store=(k,v)=>{try{localStorage.setItem(K+k,JSON.stringify(v))}catch(e){}};
+const DEF={name:'Machalí · Barros Negros (aprox.)',lat:-34.170,lon:-70.632,ori:225,alt:null,land:null};
+let site=load('site',DEF),level=load('level','inter'),sites=load('sites',[DEF]),res=load('res',null),dayI=null,hourSel=null,mode='d',DAYS=[];
+
+/* ---------- viento ---------- */
+const rad=d=>d*Math.PI/180;
+const uv=(s,d)=>({u:-s*Math.sin(rad(d)),v:-s*Math.cos(rad(d))});
+const sd=o=>({s:Math.hypot(o.u,o.v),d:(Math.atan2(-o.u,-o.v)*180/Math.PI+360)%360});
+const adiff=(a,b)=>{const x=Math.abs(a-b)%360;return x>180?360-x:x};
+const card=d=>PT[Math.round(d/45)%8];
+const med=a=>{a=a.filter(x=>x!=null&&!isNaN(x)).sort((x,y)=>x-y);if(!a.length)return null;const m=a.length>>1;return a.length%2?a[m]:(a[m-1]+a[m])/2};
+const mean=a=>{a=a.filter(x=>x!=null&&!isNaN(x));return a.length?a.reduce((x,y)=>x+y,0)/a.length:null};
+const hm=t=>+t.slice(11,13)+(+t.slice(14,16))/60;
+function interp(P,z){
+  if(z<=P[0].z)return P[0];const l=P[P.length-1];if(z>=l.z)return l;
+  for(let k=1;k<P.length;k++)if(z<=P[k].z){const a=P[k-1],b=P[k],f=(z-a.z)/(b.z-a.z);
+    return{z,u:a.u+f*(b.u-a.u),v:a.v+f*(b.v-a.v),t:(a.t==null||b.t==null)?null:a.t+f*(b.t-a.t)}}
+  return l;
+}
+
+/* ---------- pestañas ---------- */
+let mapReady=false;
+function tab(t){$('#vPron').hidden=t!=='p';$('#vSite').hidden=t!=='s';$('#tPron').classList.toggle('on',t==='p');$('#tSite').classList.toggle('on',t==='s');
+  if(t==='s'){initMap();setTimeout(()=>map&&map.invalidateSize(),60)}scrollTo(0,0)}
+$('#tPron').onclick=()=>tab('p');$('#tSite').onclick=()=>tab('s');
+
+/* ---------- mapa ---------- */
+let map=null,mD=null,mA=null;
+const icon=(c,t)=>L.divIcon({className:'pin',html:`<span style="background:${c}"><b>${t}</b></span>`,iconSize:[30,30],iconAnchor:[15,30]});
+function initMap(){
+  if(mapReady||!window.L)return;mapReady=true;
+  map=L.map('map',{zoomControl:true}).setView([site.lat,site.lon],12);
+  const topo=L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png',{maxZoom:17,attribution:'© OpenTopoMap · © OpenStreetMap'}).addTo(map);
+  const sat=L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxZoom:18,attribution:'© Esri'});
+  L.control.layers({'Topográfico':topo,'Satélite':sat},null,{position:'topright'}).addTo(map);
+  mD=L.marker([site.lat,site.lon],{icon:icon('#ff5a36','D'),draggable:true}).addTo(map);
+  mD.on('dragend',()=>setDesp(mD.getLatLng()));
+  map.on('click',e=>mode==='d'?setDesp(e.latlng):setLand(e.latlng));
+  drawLand();
+}
+function drawLand(){if(!map)return;if(site.land){if(!mA){mA=L.marker([site.land.lat,site.land.lon],{icon:icon('#1f63c6','A'),draggable:true}).addTo(map);mA.on('dragend',()=>setLand(mA.getLatLng()))}else mA.setLatLng([site.land.lat,site.land.lon])}else if(mA){map.removeLayer(mA);mA=null}}
+async function elevation(){
+  const pts=[[site.lat,site.lon]];if(site.land)pts.push([site.land.lat,site.land.lon]);
+  const u=`https://api.open-meteo.com/v1/elevation?latitude=${pts.map(p=>p[0].toFixed(5)).join(',')}&longitude=${pts.map(p=>p[1].toFixed(5)).join(',')}`;
+  const j=await(await fetch(u)).json();
+  if(site.alt==null||site._autoAlt)site.alt=Math.round(j.elevation[0]),site._autoAlt=true;
+  if(site.land)site.land.alt=Math.round(j.elevation[1]);
+}
+async function setDesp(ll){site.lat=+ll.lat.toFixed(5);site.lon=+ll.lng.toFixed(5);mD&&mD.setLatLng(ll);site.alt=null;site._autoAlt=true;store('site',site);try{await elevation()}catch(e){}ui()}
+async function setLand(ll){site.land={lat:+ll.lat.toFixed(5),lon:+ll.lng.toFixed(5),alt:null};drawLand();store('site',site);try{await elevation()}catch(e){}ui()}
+
+/* ---------- formulario ---------- */
+$('#sOri').innerHTML=DIRS.map(([n,d])=>`<option value="${d}">${n} (${card(d)})</option>`).join('')+'<option value="-1">Todas (cerro cónico)</option>';
+function ui(){
+  $('#sName').value=site.name||'';$('#sOri').value=site.ori;$('#sLvl').value=level;$('#sAlt').value=site.alt??'';
+  const f=[`Despegue: <b>${site.lat.toFixed(4)}, ${site.lon.toFixed(4)}</b>`,`Altura: <b>${r(site.alt)} m</b>`];
+  if(site.land)f.push(`Aterrizaje: <b>${r(site.land.alt)} m</b>`,`Desnivel: <b>${r(site.alt-site.land.alt)} m</b>`);else f.push('Aterrizaje: <b>sin marcar</b>');
+  $('#sFacts').innerHTML=f.join('');
+  $('#chips').innerHTML=sites.map((s,i)=>`<span class="chip"><button data-i="${i}">${esc(s.name)}</button><button class="x" data-x="${i}" aria-label="Borrar ${esc(s.name)}">×</button></span>`).join('');
+  $('#lWindy').href=`https://www.windy.com/${site.lat}/${site.lon}?${site.lat},${site.lon},12`;
+  $('#mDesp').classList.toggle('on',mode==='d');$('#mAter').classList.toggle('on',mode==='a');
+  $('#hSite').textContent=(res?res.site.name:site.name)||'Pronóstico de parapente';
+}
+$('#mDesp').onclick=()=>{mode='d';ui()};
+$('#mAter').onclick=()=>{mode='a';ui()};
+$('#sName').oninput=e=>{site.name=e.target.value;store('site',site)};
+$('#sOri').onchange=e=>{site.ori=+e.target.value;store('site',site);if(res){res.site.ori=site.ori;rerun()}};
+$('#sLvl').onchange=e=>{level=e.target.value;store('level',level);if(res)rerun()};
+$('#sAlt').onchange=e=>{const v=parseFloat(e.target.value);site.alt=isNaN(v)?null:v;site._autoAlt=isNaN(v);store('site',site);ui()};
+$('#bNoLand').onclick=()=>{site.land=null;drawLand();store('site',site);ui()};
+$('#bSave').onclick=()=>{const n=(site.name||'').trim()||'Sitio sin nombre';site.name=n;const c=JSON.parse(JSON.stringify(site));const i=sites.findIndex(s=>s.name===n);if(i>=0)sites[i]=c;else sites.push(c);store('sites',sites);store('site',site);ui();$('#bSave').textContent='Guardado ✓';setTimeout(()=>$('#bSave').textContent='Guardar sitio',1500)};
+$('#chips').onclick=e=>{const b=e.target.closest('button');if(!b)return;
+  if(b.dataset.x!=null){sites.splice(+b.dataset.x,1);store('sites',sites);ui();return}
+  site=JSON.parse(JSON.stringify(sites[+b.dataset.i]));if(mD){mD.setLatLng([site.lat,site.lon]);map.setView([site.lat,site.lon],12)}drawLand();store('site',site);ui();go(true)};
+$('#bGps').onclick=()=>{if(!navigator.geolocation){msg('Este teléfono no entrega ubicación.');return}
+  navigator.geolocation.getCurrentPosition(p=>{const ll=L.latLng(p.coords.latitude,p.coords.longitude);map&&map.setView(ll,14);setDesp(ll)},()=>msg('No se pudo leer el GPS: revisa el permiso de ubicación.'),{enableHighAccuracy:true,timeout:15000})};
+function msg(t){$('#vReco').textContent=t}
+$('#bGo').onclick=()=>go(true);
+$('#bRef').onclick=()=>go(false);
+
+/* ---------- pronóstico ---------- */
+async function go(toPron){
+  const b=$('#bGo');b.disabled=true;b.textContent='Consultando modelos…';$('#bRef').textContent='…';
+  if(toPron)tab('p');
+  try{
+    if(site.alt==null||(site.land&&site.land.alt==null)){await elevation();ui()}
+    const base=site.land?site.land.alt:site.alt;
+    const hv=['temperature_2m','dew_point_2m','wind_speed_10m','wind_direction_10m','wind_gusts_10m','cape','lifted_index','boundary_layer_height','cloud_cover_low','cloud_cover_mid','cloud_cover_high','precipitation','shortwave_radiation'];
+    LEV.forEach(l=>hv.push(`temperature_${l}hPa`,`wind_speed_${l}hPa`,`wind_direction_${l}hPa`,`geopotential_height_${l}hPa`));
+    const u=`https://api.open-meteo.com/v1/forecast?latitude=${site.lat}&longitude=${site.lon}&elevation=${base}&hourly=${hv.join(',')}&daily=sunrise,sunset&models=${MODELS.map(m=>m[0]).join(',')}&wind_speed_unit=kmh&timezone=auto&forecast_days=4`;
+    const rq=await fetch(u);if(!rq.ok)throw new Error('HTTP '+rq.status);
+    res={raw:await rq.json(),at:Date.now(),site:JSON.parse(JSON.stringify(site))};
+    store('res',res);store('site',site);dayI=null;hourSel=null;rerun();
+  }catch(e){msg('No se pudo consultar el pronóstico ('+e.message+'). Revisa la conexión y toca ↻.')}
+  b.disabled=false;b.textContent='Analizar este despegue';$('#bRef').textContent='↻';
+}
+
+function evalModel(h,m,i,base,zt){
+  const g=k=>{const a=h[k+'_'+m];return a&&a[i]!=null?a[i]:null};
+  const s10=g('wind_speed_10m'),d10=g('wind_direction_10m');if(s10==null||d10==null)return null;
+  const t2=g('temperature_2m'),td=g('dew_point_2m'),z0=base+10;
+  const P=[{z:z0,...uv(s10,d10),t:t2}];
+  LEV.forEach(l=>{const z=g(`geopotential_height_${l}hPa`),s=g(`wind_speed_${l}hPa`),d=g(`wind_direction_${l}hPa`),t=g(`temperature_${l}hPa`);
+    if(z!=null&&s!=null&&d!=null&&z>z0+80)P.push({z,...uv(s,d),t})});
+  P.sort((a,b)=>a.z-b.z);
+  const at=z=>interp(P,z);
+  const wT=(zt-z0<60)?{s:s10,d:d10}:sd(at(zt));
+  const gu=g('wind_gusts_10m');const gT=gu==null?wT.s*1.4:wT.s+Math.max(0,gu-s10);
+  const sw=g('shortwave_radiation')||0,zmax=P[P.length-1].z;
+  let top=null;
+  if(t2!=null){const tp=t2+1.5;for(let z=z0+50;z<=zmax;z+=50){const e=at(z).t;if(e!=null&&tp-0.0098*(z-z0)<=e){top=z;break}}}
+  if(top==null)top=t2!=null?zmax:z0;
+  const cb=(t2!=null&&td!=null)?z0+125*(t2-td):null;
+  const ceil=cb!=null?Math.min(top,cb):top;
+  const D=Math.max(0,ceil-z0),H=0.3*sw/1200;
+  const ws=(sw>60&&D>100&&t2!=null)?Math.cbrt(9.81/(t2+273)*H*D):0;
+  const wc=sd(at(Math.max(ceil,zt+300))),wr=sd(at(zt+400)),w3=sd(at(Math.max(3000,zt+800)));
+  const a1=(zt-z0<60)?uv(s10,d10):at(zt),a2=at(Math.max(zt+300,Math.min(ceil,zt+800)));
+  const shear=Math.hypot(a2.u-a1.u,a2.v-a1.v);
+  return{s:wT.s,d:wT.d,g:gT,ceil,top,cb,cu:cb!=null&&cb<top,ws,cl:g('cloud_cover_low'),cm:g('cloud_cover_mid'),ch:g('cloud_cover_high'),sw,sc:wc.s,dc:wc.d,sr:wr.s,dr:wr.d,sa:w3.s,da:w3.d,shear,cape:g('cape'),li:g('lifted_index'),blh:g('boundary_layer_height'),pr:g('precipitation'),t2,td};
+}
+function combine(per){
+  if(!per.length)return null;
+  const f=k=>med(per.map(p=>p[k]));
+  const vm=(sk,dk)=>{const o=per.reduce((a,p)=>{const w=uv(p[sk],p[dk]);return{u:a.u+w.u,v:a.v+w.v}},{u:0,v:0});return sd({u:o.u/per.length,v:o.v/per.length}).d};
+  const ss=per.map(p=>p.s),strong=per.filter(p=>p.s>8);
+  let dsp=0;for(const a of strong)for(const b of strong)dsp=Math.max(dsp,adiff(a.d,b.d));
+  const gfs=per.find(p=>p.blh!=null);
+  return{s:f('s'),d:vm('s','d'),g:f('g'),ceil:f('ceil'),cb:f('cb'),cu:per.filter(p=>p.cu).length>per.length/2,ws:f('ws'),sw:f('sw'),sc:f('sc'),dc:vm('sc','dc'),sr:f('sr'),dr:vm('sr','dr'),sa:f('sa'),da:vm('sa','da'),shear:f('shear'),cape:f('cape'),li:med(per.map(p=>p.li)),blh:gfs?gfs.blh:null,cl:mean(per.map(p=>p.cl)),cm:mean(per.map(p=>p.cm)),ch:mean(per.map(p=>p.ch)),pr:Math.max(...per.map(p=>p.pr||0)),t2:f('t2'),td:f('td'),spread:Math.max(...ss)-Math.min(...ss),dspread:dsp};
+}
+function judge(c,zt,ori,L,hr){
+  const R=[],Y=[],calm=c.s<6,diff=ori<0?0:adiff(c.d,ori),back=ori<0?0:adiff(c.dr,ori);
+  if(c.pr>=0.3)R.push('lluvia');
+  if(c.cape>800&&c.li!=null&&c.li<-2)R.push('riesgo de tormenta');
+  if(c.s>L.max)R.push(`viento fuerte en despegue (${r(c.s)} km/h)`);
+  if(c.g>L.gust)R.push(`rachas de ${r(c.g)} km/h`);
+  if(!calm&&ori>=0&&diff>100)R.push('viento de cola en el despegue');
+  if(c.shear>35)R.push(`cizalle fuerte (${r(c.shear)} km/h)`);
+  if(c.sa>70)R.push(`viento muy fuerte en altura (${r(c.sa)} km/h)`);
+  if(ori>=0&&back>110&&c.sr>25)R.push('viento fuerte por detrás sobre el cerro (rotor)');
+  if(c.cl>85&&c.cb!=null&&c.cb<zt+100)R.push('nube baja sobre el despegue');
+  if(!calm&&ori>=0&&diff>45&&diff<=100)Y.push('viento cruzado');
+  if(c.s>L.max*0.8&&c.s<=L.max)Y.push('viento en el límite de tu nivel');
+  if(c.g-c.s>L.gd&&c.g<=L.gust)Y.push('aire racheado');
+  if(c.shear>20&&c.shear<=35)Y.push(`cizalle moderado (${r(c.shear)} km/h)`);
+  if(c.sa>45&&c.sa<=70)Y.push(`viento fuerte en altura (${r(c.sa)} km/h ${card(c.da)})`);
+  if(c.ws>L.w)Y.push('térmica fuerte para tu nivel');
+  if(c.cape>300&&c.li!=null&&c.li<0&&c.cape<=800)Y.push('posible desarrollo de nubes');
+  if(ori>=0&&back>110&&c.sr>15&&c.sr<=25)Y.push('viento por detrás sobre el cerro (sotavento)');
+  if(c.spread>12||c.dspread>70)Y.push('los modelos no coinciden');
+  if(c.cl>60&&!R.some(x=>x.startsWith('nube')))Y.push('nubes bajas');
+  const st=R.length?'r':Y.length?'y':'g';
+  const gain=c.ceil-zt;let tp;
+  if(c.s>=14&&(ori<0||diff<=45)&&c.ws<1.6)tp='Dinámico de ladera';
+  else if(c.ws<1.0)tp=(hr>=17&&(calm||ori<0||diff<=45))?'Vuelo suave de tarde (restitución)':'Planeo al aterrizaje';
+  else if(c.ws<1.6)tp='Térmica débil · vuelo local bajo';
+  else if(c.ws<2.3)tp='Térmica moderada · vuelo local';
+  else if(c.ws<3.0)tp=gain>1000?'Térmica buena · posible distancia (XC)':'Térmica buena · techo limitado';
+  else tp='Térmica fuerte y turbulenta';
+  return{st,R,Y,tp,gain,w:Math.max(0,c.ws-1)};
+}
+
+/* ---------- interpretación ---------- */
+const WORD={g:'Volable',y:'Precaución',r:'No volar'};
+function frText(f){
+  const lead=f.st==='g'?'Buena franja para volar.':f.st==='y'?'Se puede volar con precaución.':'No conviene volar.';
+  const air=f.w>=0.3?`Térmicas de hasta ${ms(f.w)} de ascenso, techo cerca de ${r(f.ceil)} m (${r(Math.max(0,f.ceil-f.zt))} m sobre el despegue).`:'Sin térmica útil: el aire no sube lo suficiente.';
+  const wind=`Viento en el despegue ${f.d} ${r(f.smin)===r(f.smax)?'de '+r(f.smin):'de '+r(f.smin)+' a '+r(f.smax)} km/h, rachas hasta ${r(f.gmax)}.`;
+  const why=f.why.length?` Ojo con: ${f.why.join(', ')}.`:'';
+  const tip=f.st==='r'?' Mejor esperar otra franja u otro día.':f.st==='y'?' Despega solo si en terreno lo ves laminar y de frente.':f.w>=1.3?' Buena para ganar altura y hacer vuelo local.':' Ideal para un vuelo tranquilo.';
+  return `${lead} ${air} ${wind}${why}${tip}`;
+}
+function dayReco(d,zt){
+  const win=d.win.map(w=>hh(w[0])+' y '+hh(w[1]));
+  const best=d.fr.slice().sort((a,b)=>({g:0,y:1,r:2}[a.st]-{g:0,y:1,r:2}[b.st])||b.w-a.w)[0];
+  const bad=d.fr.filter(f=>f.st==='r').map(f=>f.n.toLowerCase());
+  if(d.v==='g')return `<b>Ve a volar.</b> La mejor ventana es entre ${win[0]}${best?`, sobre todo ${best.n.toLowerCase()} (${best.tp.toLowerCase()}${best.w>=0.3?', ascensos de hasta '+ms(best.w):''})`:''}.${bad.length?` Evita ${bad.join(' y ')}.`:''}`;
+  if(d.v==='y')return `<b>Se puede, con ojo.</b> Hay ventana entre ${win[0]||'algunas horas'}, pero con avisos. ${best?`Lo más volable: ${best.n.toLowerCase()} (${best.tp.toLowerCase()}${best.w>=0.3?', hasta '+ms(best.w):''}).`:''}${bad.length?` Evita ${bad.join(' y ')}.`:''} Confirma en el despegue antes de abrir el ala.`;
+  return `<b>No vayas a volar.</b> ${d.fr.length?'Ninguna franja junta dos horas seguidas volables.':''} Revisa el día siguiente con la flecha ›.`;
+}
+
+function analyze(){
+  const j=res.raw,h=j.hourly,s=res.site,L=LV[level],zt=s.alt,base=s.land?s.land.alt:s.alt;
+  const dk=Object.keys(j.daily),srk=dk.find(k=>k.startsWith('sunrise')),ssk=dk.find(k=>k.startsWith('sunset'));
+  const days=j.daily.time.map((d,i)=>({d,sr:j.daily[srk][i],ss:j.daily[ssk][i],hours:[]}));
+  h.time.forEach((t,i)=>{
+    const day=days.find(x=>x.d===t.slice(0,10));if(!day)return;
+    const x=hm(t),light=x>=hm(day.sr)+0.5&&x<=hm(day.ss)-0.25;
+    if(x<hm(day.sr)-1||x>hm(day.ss)+0.5)return;
+    const per=MODELS.map(([m,n])=>{const e=evalModel(h,m,i,base,zt);return e&&Object.assign(e,{n})}).filter(Boolean);
+    const c=combine(per);if(!c)return;
+    const jd=judge(c,zt,s.ori,L,x);if(!light)jd.st='n';
+    day.hours.push({t,x,c,per,...jd});
+  });
+  days.forEach(day=>{
+    const H=day.hours.filter(o=>o.st!=='n');
+    const runs=k=>{const out=[];let cur=null;for(const o of H){if(k.includes(o.st)){if(!cur)cur=[o];else cur.push(o)}else{if(cur)out.push(cur);cur=null}}if(cur)out.push(cur);return out.filter(a=>a.length>=2).sort((a,b)=>b.length-a.length)};
+    const gr=runs('g'),gy=runs('gy');
+    day.v=gr.length?'g':gy.length?'y':'r';
+    day.win=(day.v==='g'?gr:gy).slice(0,2).map(a=>[a[0].x,a[a.length-1].x+1]);
+    day.fr=FR.map(([n,a,b])=>{const o=H.filter(q=>q.x>=a&&q.x<b);if(!o.length)return null;
+      const cnt=k=>o.filter(q=>q.st===k).length;const st=cnt('g')>=Math.ceil(o.length/2)?'g':cnt('r')>o.length/2?'r':'y';
+      const tps={};o.forEach(q=>tps[q.tp]=(tps[q.tp]||0)+1);const tp=Object.entries(tps).sort((p,q)=>q[1]-p[1])[0][0];
+      const why={};o.forEach(q=>[...q.R,...q.Y].forEach(w=>{const k=w.replace(/ \(.*\)/,'');why[k]=(why[k]||0)+1}));
+      return{n,st,tp,zt,from:o[0].x,to:o[o.length-1].x+1,smin:Math.min(...o.map(q=>q.c.s)),smax:Math.max(...o.map(q=>q.c.s)),gmax:Math.max(...o.map(q=>q.c.g)),d:card(o[Math.floor(o.length/2)].c.d),ceil:Math.max(...o.map(q=>q.c.ceil)),w:Math.max(...o.map(q=>q.w)),why:Object.entries(why).sort((p,q)=>q[1]-p[1]).slice(0,3).map(p=>p[0])}}).filter(Boolean);
+    const mid=H.filter(q=>q.x>=11&&q.x<18),cv=mean(mid.map(q=>Math.max(q.c.cm||0,q.c.ch||0))),low=mean(mid.map(q=>q.c.cl||0));
+    const best=mid.length?mid.reduce((a,b)=>b.c.ws>a.c.ws?b:a):null,sa=H.length?H.reduce((a,b)=>b.c.sa>a.c.sa?b:a):null;
+    day.top=H.length?Math.max(...H.map(q=>q.c.ceil)):null;day.wmax=H.length?Math.max(...H.map(q=>q.w)):0;day.samax=sa?sa.c.sa:null;day.dsa=sa?card(sa.c.da):'';day.cv=cv;
+    const S=[];
+    if(H.some(q=>q.c.pr>=0.3))S.push('Hay lluvia pronosticada en algunas horas.');
+    S.push(low>60?'Nubes bajas buena parte del día: atento a cumbres tapadas.':cv>80?'Cielo cubierto en capas medias o altas: la térmica pierde fuerza.':cv>45?'Velo de nubes medias o altas: la térmica se debilita a ratos.':'Cielo mayormente despejado.');
+    if(best){const gn=best.c.ceil-zt;
+      S.push(gn<300?`Térmica casi nula sobre el despegue: techo ≈ ${r(best.c.ceil)} m (inversión baja o aire estable).`:`Mejor térmica cerca de las ${r(best.x)}:00, ${best.c.ws<1.6?'débil':best.c.ws<2.3?'moderada':best.c.ws<3?'buena':'fuerte'} (≈${ms(best.w)} de ascenso), techo ≈ ${r(best.c.ceil)} m, unos ${r(gn)} m sobre el despegue${best.c.cu?', con cúmulos':', térmica azul (sin cúmulos)'}.`)}
+    if(sa)S.push(`Arriba, cerca de ${r(Math.max(3000,zt+800))} m, sopla ${card(sa.c.da)} de hasta ${r(sa.c.sa)} km/h${sa.c.sa>45?': cuidado con subir mucho sobre las cumbres':''}.`);
+    const dis=H.filter(q=>q.Y.includes('los modelos no coinciden')).length;
+    S.push(dis>H.length/3?'Los modelos no coinciden en varias horas: confianza baja, confirma en terreno.':'Los modelos coinciden razonablemente.');
+    day.sum=S;
+  });
+  return days;
+}
+
+/* ---------- vista ---------- */
+const VT={g:['IR','g'],y:['CON OJO','y'],r:['NO IR','r']};
+const hh=x=>{const H=Math.floor(x),M=Math.round((x-H)*60);return`${String(H).padStart(2,'0')}:${String(M).padStart(2,'0')}`};
+const todayISO=()=>{const d=new Date();return`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`};
+const nowH=()=>{const d=new Date();return d.getHours()+d.getMinutes()/60};
+const dname=d=>{const t=todayISO(),tm=new Date(t+'T12:00');tm.setDate(tm.getDate()+1);const tmISO=`${tm.getFullYear()}-${String(tm.getMonth()+1).padStart(2,'0')}-${String(tm.getDate()).padStart(2,'0')}`;
+  return d===t?'Hoy':d===tmISO?'Mañana':new Date(d+'T12:00').toLocaleDateString('es-CL',{weekday:'long'}).replace(/^./,c=>c.toUpperCase())};
+function rerun(){if(!res)return;const all=analyze(),t=todayISO();
+  DAYS=all.filter(d=>d.d>t||(d.d===t&&nowH()<hm(d.ss)-1));if(!DAYS.length)DAYS=all;
+  if(dayI==null||dayI>=DAYS.length)dayI=(DAYS[0].d===t&&nowH()>=hm(DAYS[0].ss)-2&&DAYS.length>1)?1:0;
+  render()}
+function render(){
+  const d=DAYS[dayI],s=res.site;ui();
+  $('#bPrev').disabled=dayI<=0;$('#bNext').disabled=dayI>=DAYS.length-1;
+  $('#dName').textContent=dname(d.d)+' · '+new Date(d.d+'T12:00').toLocaleDateString('es-CL',{day:'numeric',month:'short'});
+  $('#dSun').textContent=`Sol ${d.sr.slice(11)}–${d.ss.slice(11)} · despegue ${r(s.alt)} m · nivel ${LV[level].n.toLowerCase()}`;
+  $('#pills').innerHTML=DAYS.map((x,i)=>`<button class="pill${i===dayI?' on':''}" data-d="${i}" aria-label="${dname(x.d)}: ${WORD[x.v]}"><span>${dname(x.d).slice(0,3)==='Mañ'?'Mañana':dname(x.d).slice(0,3)}</span><b><i class="dot ${x.v}"></i> ${VT[x.v][0]}</b></button>`).join('');
+  const vb=$('#vBadge');vb.textContent=VT[d.v][0];vb.className='vb '+VT[d.v][1];
+  $('#vTitle').textContent=WORD[d.v];
+  $('#vWin').textContent=d.win.length?'Mejor ventana: '+d.win.map(w=>hh(w[0])+'–'+hh(w[1])).join(' y '):'Sin ventana clara';
+  $('#vReco').innerHTML=dayReco(d,s.alt);
+  $('#vFacts').innerHTML=[['Ascenso máx.',ms(d.wmax)],['Techo',r(d.top)+' m'],['Viento arriba',`${d.dsa} ${r(d.samax)}`],['Nubes',d.cv>80?'Cubierto':d.cv>45?'Velo':'Despejado']].map(([a,b])=>`<div class="fact"><small>${a}</small><b>${b}</b></div>`).join('');
+  $('#strip').innerHTML=d.hours.map((o,k)=>{const hgt=o.st==='g'?44:o.st==='y'?28:o.st==='r'?13:6;
+    return`<button class="hr${hourSel===k?' on':''}" role="listitem" data-h="${k}" aria-label="${o.t.slice(11)}: ${o.st==='n'?'sin luz':WORD[o.st]}, viento ${r(o.c.s)} km/h, ascenso ${ms(o.w)}"><small>${o.t.slice(11,13)}h</small><div class="bw"><div class="bar ${o.st}" style="height:${hgt}px"></div></div><span class="ar" style="transform:rotate(${r(o.c.d)}deg)">↓</span><b>${r(o.c.s)}</b><small>(${r(o.c.g)})</small><small>${o.w>0?o.w.toFixed(1).replace('.',','):'0'}</small></button>`}).join('');
+  $('#franjas').innerHTML=d.fr.map(f=>`<div class="fr ${f.st}"><div class="top"><h4>${f.n} · ${hh(f.from)}–${hh(f.to)}</h4><span class="st"><i class="dot ${f.st}"></i>${WORD[f.st]}</span></div><div class="tp">${esc(f.tp)}</div>
+    <div class="nums"><div><small>Ascenso</small><b>${ms(f.w)}</b></div><div><small>Techo</small><b>${r(f.ceil)} m</b></div><div><small>Viento</small><b>${f.d} ${rg(f.smin,f.smax)} km/h</b></div><div><small>Rachas</small><b>${r(f.gmax)} km/h</b></div></div>
+    <p>${esc(frText(f))}</p></div>`).join('')||'<div class="card">Sin horas de luz para este día.</div>';
+  $('#vSum').innerHTML=d.sum.map(x=>`<li>${esc(x)}</li>`).join('');
+  if(hourSel!=null&&d.hours[hourSel])detail(d.hours[hourSel]);else $('#cDet').hidden=true;
+  const age=Math.round((Date.now()-res.at)/60000);
+  $('#upd').textContent=`Pronóstico consultado hace ${age<60?age+' min':Math.round(age/60)+' h'} para ${res.site.name||'el despegue'}.`;
+}
+function detail(o){
+  $('#cDet').hidden=false;
+  $('#dTitle').textContent=`${o.t.slice(11)} · ${o.st==='n'?'Sin luz':WORD[o.st]}`;
+  $('#dType').textContent=`${o.tp} · ascenso ≈ ${ms(o.w)}${o.gain>100?` · ganancia posible ≈ ${r(o.gain)} m`:''}`;
+  const w=[...o.R.map(x=>'🔴 '+x),...o.Y.map(x=>'🟡 '+x)];
+  $('#dWhy').innerHTML=(w.length?w:['🟢 Sin alertas para tu nivel']).map(x=>`<li>${esc(x)}</li>`).join('');
+  const rows=[['Viento despegue',p=>`${card(p.d)} ${r(p.s)}`],['Racha',p=>r(p.g)],['Viento 400 m sobre despegue',p=>`${card(p.dr)} ${r(p.sr)}`],['Viento en techo',p=>`${card(p.dc)} ${r(p.sc)}`],['Viento ~3000 m',p=>`${card(p.da)} ${r(p.sa)}`],['Cizalle',p=>r(p.shear)],['Techo térmico (m)',p=>r(p.ceil)],['Base nube (m)',p=>r(p.cb)],['Ascenso (m/s)',p=>ms(Math.max(0,p.ws-1))],['Capa límite GFS (m)',p=>r(p.blh)],['Nubes baja/media/alta %',p=>`${r(p.cl)}/${r(p.cm)}/${r(p.ch)}`],['CAPE',p=>r(p.cape)],['Temp / rocío °C',p=>`${r(p.t2)} / ${r(p.td)}`]];
+  const cols=[...o.per,Object.assign({},o.c,{n:'Combinado'})];
+  $('#dTab').innerHTML=`<thead><tr><th>km/h · m</th>${cols.map(p=>`<th>${p.n}</th>`).join('')}</tr></thead><tbody>${rows.map(([n,f])=>`<tr><td>${n}</td>${cols.map(p=>`<td>${f(p)}</td>`).join('')}</tr>`).join('')}</tbody>`;
+}
+$('#pills').onclick=e=>{const b=e.target.closest('[data-d]');if(!b)return;dayI=+b.dataset.d;hourSel=null;render()};
+$('#bPrev').onclick=()=>{if(dayI>0){dayI--;hourSel=null;render()}};
+$('#bNext').onclick=()=>{if(dayI<DAYS.length-1){dayI++;hourSel=null;render()}};
+$('#strip').onclick=e=>{const b=e.target.closest('[data-h]');if(!b)return;hourSel=+b.dataset.h;render();$('#cDet').scrollIntoView?.({behavior:'smooth',block:'nearest'})};
+let tx=null;document.addEventListener('touchstart',e=>{if(!$('#vPron').hidden&&!e.target.closest('.strip,.scroll'))tx=e.touches[0].clientX},{passive:true});
+document.addEventListener('touchend',e=>{if(tx==null)return;const dx=e.changedTouches[0].clientX-tx;tx=null;if(Math.abs(dx)>80){dx<0?$('#bNext').click():$('#bPrev').click()}},{passive:true});
+
+ui();
+if(res&&res.raw){try{rerun()}catch(e){}if(Date.now()-res.at>3*3600e3)go(false)}else go(false);
+if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});
+}
+</script>
+</body>
+</html>
