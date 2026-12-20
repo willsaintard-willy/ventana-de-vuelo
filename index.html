@@ -402,7 +402,7 @@ function judge(c,zt,ori,L,hr){
 const WORD={g:'Volable',y:'Precaución',r:'No volar'};
 function frText(f){
   const lead=f.st==='g'?'Buena franja para volar.':f.st==='y'?'Se puede volar con precaución.':'No conviene volar.';
-  const air=f.w>=0.3?`Térmicas de hasta ${ms(f.w)} de ascenso, techo cerca de ${r(f.ceil)} m (${r(Math.max(0,f.ceil-f.zt))} m sobre el despegue).`:'Sin térmica útil: el aire no sube lo suficiente.';
+  const air=Math.round(f.w*10)/10>=0.3?`Térmicas de hasta ${ms(f.w)} de ascenso, techo cerca de ${r(f.ceil)} m (${r(Math.max(0,f.ceil-f.zt))} m sobre el despegue).`:'Sin térmica útil: el aire no sube lo suficiente.';
   const wind=`Viento en el despegue ${f.d} ${r(f.smin)===r(f.smax)?'de '+r(f.smin):'de '+r(f.smin)+' a '+r(f.smax)} km/h, rachas hasta ${r(f.gmax)}.`;
   const why=f.why.length?` Ojo con: ${f.why.join(', ')}.`:'';
   const tip=f.st==='r'?' Mejor esperar otra franja u otro día.':f.st==='y'?' Despega solo si en terreno lo ves laminar y de frente.':f.w>=1.3?' Buena para ganar altura y hacer vuelo local.':' Ideal para un vuelo tranquilo.';
