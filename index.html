@@ -37,7 +37,7 @@ button{cursor:pointer}
 <style>
 header{background:#1f63c6;color:#fff;padding:calc(env(safe-area-inset-top) + 10px) 0 10px}
 header .wrap{display:flex;align-items:center;gap:10px}
-header h1{font-size:26px}
+header h1{font-size:clamp(20px,6vw,26px)}
 header p{margin:0;font-size:12.5px;opacity:.85}
 header .grow{flex:1}
 .ib{width:44px;height:44px;border-radius:12px;border:0;background:#ffffff26;color:#fff;display:grid;place-items:center;font-size:20px}
@@ -46,6 +46,7 @@ header .grow{flex:1}
   <div class="wrap">
     <svg width="34" height="34" viewBox="0 0 64 64" aria-hidden="true"><path d="M6 24 Q32 6 58 24 L52 28 Q32 16 12 28Z" fill="#ff5a36"/><path d="M12 28 L30 50 M52 28 L34 50 M32 22 L32 50" stroke="#fff" stroke-width="2"/><circle cx="32" cy="53" r="4" fill="#fff"/></svg>
     <div class="grow"><h1>Ventana de Vuelo</h1><p id="hSite">Pronóstico de parapente</p></div>
+    <button class="ib" id="bShare" aria-label="Compartir la app">↗</button>
     <button class="ib" id="bRef" aria-label="Actualizar pronóstico">↻</button>
   </div>
 </header>
@@ -183,6 +184,14 @@ label input,label select{display:block;width:100%;margin-top:4px;min-height:44px
 .chip .x{padding:4px 12px 4px 2px;color:var(--mut)}
 .go{width:100%;min-height:52px;margin-top:12px;border:0;border-radius:12px;background:var(--sail);color:#fff;font-weight:700;font-size:17px}
 .go:disabled{opacity:.6}
+.orient{margin-top:10px;background:var(--box);border-radius:12px;padding:10px 12px;font-size:14px;display:flex;gap:10px;align-items:center}
+.orient svg{flex:none}
+.orient b{font-weight:700}
+.rose{background:#ffffffe6;border-radius:50%;box-shadow:0 1px 5px #0004;width:76px;height:76px}
+.rose text{font:700 13px Inter,sans-serif}
+.dirlab span{display:block;transform:translate(-50%,-50%);background:#0b2236e0;color:#fff;font:700 12px Inter,sans-serif;padding:2px 7px;border-radius:8px;white-space:nowrap;width:max-content}
+.dirlab.edge span{background:#1e7f45d9;font-size:11px}
+.toast{position:fixed;left:50%;bottom:88px;transform:translateX(-50%);background:#0b2236;color:#fff;padding:10px 16px;border-radius:12px;font-size:14px;z-index:20;max-width:90vw;text-align:center}
 </style>
   <div id="map" role="application" aria-label="Mapa para marcar despegue y aterrizaje"></div>
   <div class="card">
@@ -193,14 +202,18 @@ label input,label select{display:block;width:100%;margin-top:4px;min-height:44px
     <div class="grid2">
       <label>Nombre del sitio<input id="sName" autocomplete="off"></label>
       <label>El despegue mira al<select id="sOri"></select></label>
+      <label>Frente exacto (°)<input id="sDeg" type="number" inputmode="numeric" min="0" max="359" step="5"></label>
+      <label>Rango de despegue ± (°)<input id="sRng" type="number" inputmode="numeric" min="10" max="90" step="5"></label>
       <label>Tu nivel<select id="sLvl"><option value="princ">Principiante</option><option value="inter">Intermedio</option><option value="avanz">Avanzado</option></select></label>
       <label>Altura despegue (m)<input id="sAlt" type="number" inputmode="numeric"></label>
     </div>
+    <div class="orient" id="sOrient"></div>
     <div class="sfacts" id="sFacts"></div>
     <div class="row">
       <button id="bGps">📍 Estoy en el despegue</button>
       <button id="bSave">Guardar sitio</button>
       <button id="bNoLand">Quitar aterrizaje</button>
+      <button id="bShareSite">↗ Compartir despegue</button>
     </div>
     <div class="chips" id="chips"></div>
     <button class="go" id="bGo">Analizar este despegue</button>
@@ -239,6 +252,14 @@ const load=(k,d)=>{try{const v=localStorage.getItem(K+k);return v?JSON.parse(v):
 const store=(k,v)=>{try{localStorage.setItem(K+k,JSON.stringify(v))}catch(e){}};
 const DEF={name:'Machalí · Barros Negros (aprox.)',lat:-34.170,lon:-70.632,ori:225,alt:null,land:null};
 let site=load('site',DEF),level=load('level','inter'),sites=load('sites',[DEF]),res=load('res',null),dayI=null,hourSel=null,mode='d',DAYS=[];
+const RNG=45;const fixR=s=>{if(s&&s.rng==null)s.rng=RNG;return s};fixR(site);sites.forEach(fixR);if(res)fixR(res.site);
+/* Un despegue compartido llega en la dirección: ?n=&lat=&lon=&ori=&rng= */
+let shared=false;
+{const q=new URLSearchParams(location.search),la=parseFloat(q.get('lat')),lo=parseFloat(q.get('lon'));
+ if(!isNaN(la)&&!isNaN(lo)&&Math.abs(la)<=90&&Math.abs(lo)<=180){const o=parseInt(q.get('ori')),g=parseInt(q.get('rng'));
+  site={name:(q.get('n')||'Despegue compartido').slice(0,60),lat:+la.toFixed(5),lon:+lo.toFixed(5),ori:isNaN(o)?225:(o<0?-1:((o%360)+360)%360),rng:isNaN(g)?RNG:Math.min(90,Math.max(10,g)),alt:null,land:null,_autoAlt:true};
+  const al=parseFloat(q.get('la')),ao=parseFloat(q.get('lo'));if(!isNaN(al)&&!isNaN(ao))site.land={lat:al,lon:ao,alt:null};
+  store('site',site);res=null;shared=true;try{history.replaceState(null,'',location.pathname)}catch(e){}}}
 
 /* ---------- viento ---------- */
 const rad=d=>d*Math.PI/180;
@@ -271,10 +292,45 @@ function initMap(){
   const topo=L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png',{maxZoom:17,attribution:'© OpenTopoMap · © OpenStreetMap'}).addTo(map);
   const sat=L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxZoom:18,attribution:'© Esri'});
   L.control.layers({'Topográfico':topo,'Satélite':sat},null,{position:'topright'}).addTo(map);
-  mD=L.marker([site.lat,site.lon],{icon:icon('#ff5a36','D'),draggable:true}).addTo(map);
+  /* Rosa de los vientos: el mapa siempre tiene el norte arriba */
+  const Rose=L.Control.extend({onAdd(){const d=L.DomUtil.create('div','rose');d.setAttribute('aria-label','Puntos cardinales: norte arriba');
+    d.innerHTML=`<svg viewBox="0 0 76 76" width="76" height="76" aria-hidden="true"><circle cx="38" cy="38" r="35" fill="none" stroke="#0b2236" stroke-opacity=".25"/>
+    ${[0,45,90,135,180,225,270,315].map(a=>{const R=a%90?27:30,x=38+R*Math.sin(rad(a)),y=38-R*Math.cos(rad(a)),x2=38+33*Math.sin(rad(a)),y2=38-33*Math.cos(rad(a));return`<line x1="${x.toFixed(1)}" y1="${y.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="#0b2236" stroke-width="${a%90?1:2}"/>`}).join('')}
+    <path d="M38 12 L43 38 L38 34 L33 38Z" fill="#d93025"/><path d="M38 64 L43 38 L38 42 L33 38Z" fill="#0b2236" fill-opacity=".55"/>
+    <text x="38" y="11" text-anchor="middle" fill="#d93025">N</text><text x="38" y="73" text-anchor="middle" fill="#0b2236">S</text>
+    <text x="72" y="42" text-anchor="end" fill="#0b2236">E</text><text x="4" y="42" fill="#0b2236">O</text></svg>`;return d}});
+  new Rose({position:'bottomleft'}).addTo(map);
+  sectorLayer=L.layerGroup().addTo(map);
+  mD=L.marker([site.lat,site.lon],{icon:icon('#ff5a36','D'),draggable:true,zIndexOffset:500}).addTo(map);
   mD.on('dragend',()=>setDesp(mD.getLatLng()));
   map.on('click',e=>mode==='d'?setDesp(e.latlng):setLand(e.latlng));
-  drawLand();
+  map.on('zoomend',drawSector);
+  drawLand();drawSector();
+}
+/* Frente del despegue: flecha hacia donde mira y abanico del rango en que el viento entra de frente */
+let sectorLayer=null;
+const dest=(lat,lon,b,m)=>[lat+m*Math.cos(rad(b))/111320,lon+m*Math.sin(rad(b))/(111320*Math.cos(rad(lat)))];
+const fan=(a,b,m)=>{const p=[[site.lat,site.lon]];for(let x=a;x<=b+0.01;x+=Math.max(1,(b-a)/24))p.push(dest(site.lat,site.lon,x,m));return p};
+const n360=d=>((Math.round(d)%360)+360)%360;
+function drawSector(){
+  if(!map||!sectorLayer)return;sectorLayer.clearLayers();
+  const m=Math.max(150,Math.min(5000,40075016*Math.cos(rad(site.lat))/Math.pow(2,map.getZoom()+8)*80)),lbl=(ll,t,c)=>L.marker(ll,{interactive:false,keyboard:false,icon:L.divIcon({className:'dirlab'+(c?' '+c:''),html:`<span>${t}</span>`,iconSize:[0,0]})}).addTo(sectorLayer);
+  if(site.ori<0){L.circle([site.lat,site.lon],{radius:m,color:'#1e7f45',weight:2,fillColor:'#1e7f45',fillOpacity:.15,dashArray:'6 6',interactive:false}).addTo(sectorLayer);lbl(dest(site.lat,site.lon,0,m*1.2),'Despega en todas las direcciones');return}
+  const o=site.ori,g=site.rng;
+  L.polygon(fan(o+g,o+g+45,m*.85),{color:'#b07800',weight:1,fillColor:'#e0a100',fillOpacity:.14,interactive:false}).addTo(sectorLayer);
+  L.polygon(fan(o-g-45,o-g,m*.85),{color:'#b07800',weight:1,fillColor:'#e0a100',fillOpacity:.14,interactive:false}).addTo(sectorLayer);
+  L.polygon(fan(o-g,o+g,m),{color:'#1e7f45',weight:2,fillColor:'#1e7f45',fillOpacity:.22,interactive:false}).addTo(sectorLayer);
+  const tip=dest(site.lat,site.lon,o,m*1.35),h1=dest(tip[0],tip[1],o+150,m*.18),h2=dest(tip[0],tip[1],o-150,m*.18);
+  L.polyline([[site.lat,site.lon],tip],{color:'#ff5a36',weight:5,interactive:false}).addTo(sectorLayer);
+  L.polygon([tip,h1,h2],{color:'#ff5a36',weight:1,fillColor:'#ff5a36',fillOpacity:1,interactive:false}).addTo(sectorLayer);
+  lbl(dest(site.lat,site.lon,o,m*1.95),`Frente ${card(o)} ${n360(o)}°`);
+  lbl(dest(site.lat,site.lon,o-g,m*1.08),`${n360(o-g)}°`,'edge');lbl(dest(site.lat,site.lon,o+g,m*1.08),`${n360(o+g)}°`,'edge');
+}
+function orientTxt(){
+  if(site.ori<0)return'<b>Cerro cónico:</b> se despega con viento de cualquier dirección.';
+  const o=site.ori,g=site.rng;
+  return`<svg width="44" height="44" viewBox="0 0 44 44" aria-hidden="true"><circle cx="22" cy="22" r="20" fill="none" stroke="currentColor" stroke-opacity=".3"/><path d="M22 22 L${(22+20*Math.sin(rad(o-g))).toFixed(1)} ${(22-20*Math.cos(rad(o-g))).toFixed(1)} A20 20 0 ${2*g>180?1:0} 1 ${(22+20*Math.sin(rad(o+g))).toFixed(1)} ${(22-20*Math.cos(rad(o+g))).toFixed(1)}Z" fill="#1e7f45" fill-opacity=".45"/><line x1="22" y1="22" x2="${(22+19*Math.sin(rad(o))).toFixed(1)}" y2="${(22-19*Math.cos(rad(o))).toFixed(1)}" stroke="#ff5a36" stroke-width="3"/><text x="22" y="9" text-anchor="middle" font-size="8" font-weight="700" fill="#d93025">N</text></svg>
+  <span>Mira al <b>${card(o)} (${n360(o)}°)</b>. Despegue de frente con viento entre <b>${n360(o-g)}° y ${n360(o+g)}°</b> (±${g}°). Entre ±${g}° y ±${g+45}° es cruzado (ámbar); más allá, de cola.</span>`;
 }
 function drawLand(){if(!map)return;if(site.land){if(!mA){mA=L.marker([site.land.lat,site.land.lon],{icon:icon('#1f63c6','A'),draggable:true}).addTo(map);mA.on('dragend',()=>setLand(mA.getLatLng()))}else mA.setLatLng([site.land.lat,site.land.lon])}else if(mA){map.removeLayer(mA);mA=null}}
 async function elevation(){
@@ -284,13 +340,15 @@ async function elevation(){
   if(site.alt==null||site._autoAlt)site.alt=Math.round(j.elevation[0]),site._autoAlt=true;
   if(site.land)site.land.alt=Math.round(j.elevation[1]);
 }
-async function setDesp(ll){site.lat=+ll.lat.toFixed(5);site.lon=+ll.lng.toFixed(5);mD&&mD.setLatLng(ll);site.alt=null;site._autoAlt=true;store('site',site);try{await elevation()}catch(e){}ui()}
+async function setDesp(ll){site.lat=+ll.lat.toFixed(5);site.lon=+ll.lng.toFixed(5);mD&&mD.setLatLng(ll);site.alt=null;site._autoAlt=true;store('site',site);drawSector();try{await elevation()}catch(e){}ui()}
 async function setLand(ll){site.land={lat:+ll.lat.toFixed(5),lon:+ll.lng.toFixed(5),alt:null};drawLand();store('site',site);try{await elevation()}catch(e){}ui()}
 
 /* ---------- formulario ---------- */
 $('#sOri').innerHTML=DIRS.map(([n,d])=>`<option value="${d}">${n} (${card(d)})</option>`).join('')+'<option value="-1">Todas (cerro cónico)</option>';
 function ui(){
-  $('#sName').value=site.name||'';$('#sOri').value=site.ori;$('#sLvl').value=level;$('#sAlt').value=site.alt??'';
+  $('#sName').value=site.name||'';$('#sOri').value=site.ori<0?-1:(Math.round(site.ori/45)%8)*45;$('#sLvl').value=level;$('#sAlt').value=site.alt??'';
+  $('#sDeg').value=site.ori<0?'':n360(site.ori);$('#sDeg').disabled=site.ori<0;$('#sRng').value=site.rng;$('#sRng').disabled=site.ori<0;
+  $('#sOrient').innerHTML=orientTxt();drawSector();
   const f=[`Despegue: <b>${site.lat.toFixed(4)}, ${site.lon.toFixed(4)}</b>`,`Altura: <b>${r(site.alt)} m</b>`];
   if(site.land)f.push(`Aterrizaje: <b>${r(site.land.alt)} m</b>`,`Desnivel: <b>${r(site.alt-site.land.alt)} m</b>`);else f.push('Aterrizaje: <b>sin marcar</b>');
   $('#sFacts').innerHTML=f.join('');
@@ -302,7 +360,22 @@ function ui(){
 $('#mDesp').onclick=()=>{mode='d';ui()};
 $('#mAter').onclick=()=>{mode='a';ui()};
 $('#sName').oninput=e=>{site.name=e.target.value;store('site',site)};
-$('#sOri').onchange=e=>{site.ori=+e.target.value;store('site',site);if(res){res.site.ori=site.ori;rerun()}};
+function setOri(o,g){site.ori=o;if(g!=null)site.rng=g;store('site',site);ui();if(res){res.site.ori=site.ori;res.site.rng=site.rng;rerun()}}
+$('#sOri').onchange=e=>setOri(+e.target.value);
+$('#sDeg').onchange=e=>{const v=parseFloat(e.target.value);if(!isNaN(v))setOri(n360(v))};
+$('#sRng').onchange=e=>{const v=parseFloat(e.target.value);if(!isNaN(v))setOri(site.ori,Math.min(90,Math.max(10,Math.round(v))))};
+/* Compartir: la app sola o con tu despegue cargado */
+function toast(t){const d=document.createElement('div');d.className='toast';d.textContent=t;document.body.appendChild(d);setTimeout(()=>d.remove(),3500)}
+function siteUrl(s){const u=new URL(location.origin+location.pathname);u.searchParams.set('n',s.name||'Despegue');u.searchParams.set('lat',s.lat);u.searchParams.set('lon',s.lon);u.searchParams.set('ori',s.ori<0?-1:n360(s.ori));u.searchParams.set('rng',s.rng);
+  if(s.land){u.searchParams.set('la',s.land.lat);u.searchParams.set('lo',s.land.lon)}return u.toString()}
+async function share(withSite){
+  const url=withSite?siteUrl(site):location.origin+location.pathname,title='Ventana de Vuelo';
+  const text=withSite?`Mira el pronóstico de vuelo para ${site.name||'este despegue'} en Ventana de Vuelo:`:'Ventana de Vuelo: pronóstico e interpretación para volar parapente desde tu despegue.';
+  try{if(navigator.share){await navigator.share({title,text,url});return}}catch(e){if(e.name==='AbortError')return}
+  try{await navigator.clipboard.writeText(text+' '+url);toast('Enlace copiado: pégalo en WhatsApp o donde quieras.')}catch(e){prompt('Copia este enlace:',url)}
+}
+$('#bShare').onclick=()=>share(true);
+$('#bShareSite').onclick=()=>share(true);
 $('#sLvl').onchange=e=>{level=e.target.value;store('level',level);if(res)rerun()};
 $('#sAlt').onchange=e=>{const v=parseFloat(e.target.value);site.alt=isNaN(v)?null:v;site._autoAlt=isNaN(v);store('site',site);ui()};
 $('#bNoLand').onclick=()=>{site.land=null;drawLand();store('site',site);ui()};
@@ -366,18 +439,18 @@ function combine(per){
   const gfs=per.find(p=>p.blh!=null);
   return{s:f('s'),d:vm('s','d'),g:f('g'),ceil:f('ceil'),cb:f('cb'),cu:per.filter(p=>p.cu).length>per.length/2,ws:f('ws'),sw:f('sw'),sc:f('sc'),dc:vm('sc','dc'),sr:f('sr'),dr:vm('sr','dr'),sa:f('sa'),da:vm('sa','da'),shear:f('shear'),cape:f('cape'),li:med(per.map(p=>p.li)),blh:gfs?gfs.blh:null,cl:mean(per.map(p=>p.cl)),cm:mean(per.map(p=>p.cm)),ch:mean(per.map(p=>p.ch)),pr:Math.max(...per.map(p=>p.pr||0)),t2:f('t2'),td:f('td'),spread:Math.max(...ss)-Math.min(...ss),dspread:dsp};
 }
-function judge(c,zt,ori,L,hr){
-  const R=[],Y=[],calm=c.s<6,diff=ori<0?0:adiff(c.d,ori),back=ori<0?0:adiff(c.dr,ori);
+function judge(c,zt,ori,L,hr,rng=RNG){
+  const R=[],Y=[],calm=c.s<6,diff=ori<0?0:adiff(c.d,ori),back=ori<0?0:adiff(c.dr,ori),cross=rng+55;
   if(c.pr>=0.3)R.push('lluvia');
   if(c.cape>800&&c.li!=null&&c.li<-2)R.push('riesgo de tormenta');
   if(c.s>L.max)R.push(`viento fuerte en despegue (${r(c.s)} km/h)`);
   if(c.g>L.gust)R.push(`rachas de ${r(c.g)} km/h`);
-  if(!calm&&ori>=0&&diff>100)R.push('viento de cola en el despegue');
+  if(!calm&&ori>=0&&diff>cross)R.push('viento de cola en el despegue');
   if(c.shear>35)R.push(`cizalle fuerte (${r(c.shear)} km/h)`);
   if(c.sa>70)R.push(`viento muy fuerte en altura (${r(c.sa)} km/h)`);
   if(ori>=0&&back>110&&c.sr>25)R.push('viento fuerte por detrás sobre el cerro (rotor)');
   if(c.cl>85&&c.cb!=null&&c.cb<zt+100)R.push('nube baja sobre el despegue');
-  if(!calm&&ori>=0&&diff>45&&diff<=100)Y.push('viento cruzado');
+  if(!calm&&ori>=0&&diff>rng&&diff<=cross)Y.push('viento cruzado');
   if(c.s>L.max*0.8&&c.s<=L.max)Y.push('viento en el límite de tu nivel');
   if(c.g-c.s>L.gd&&c.g<=L.gust)Y.push('aire racheado');
   if(c.shear>20&&c.shear<=35)Y.push(`cizalle moderado (${r(c.shear)} km/h)`);
@@ -389,8 +462,8 @@ function judge(c,zt,ori,L,hr){
   if(c.cl>60&&!R.some(x=>x.startsWith('nube')))Y.push('nubes bajas');
   const st=R.length?'r':Y.length?'y':'g';
   const gain=c.ceil-zt;let tp;
-  if(c.s>=14&&(ori<0||diff<=45)&&c.ws<1.6)tp='Dinámico de ladera';
-  else if(c.ws<1.0)tp=(hr>=17&&(calm||ori<0||diff<=45))?'Vuelo suave de tarde (restitución)':'Planeo al aterrizaje';
+  if(c.s>=14&&(ori<0||diff<=rng)&&c.ws<1.6)tp='Dinámico de ladera';
+  else if(c.ws<1.0)tp=(hr>=17&&(calm||ori<0||diff<=rng))?'Vuelo suave de tarde (restitución)':'Planeo al aterrizaje';
   else if(c.ws<1.6)tp='Térmica débil · vuelo local bajo';
   else if(c.ws<2.3)tp='Térmica moderada · vuelo local';
   else if(c.ws<3.0)tp=gain>1000?'Térmica buena · posible distancia (XC)':'Térmica buena · techo limitado';
@@ -427,7 +500,7 @@ function analyze(){
     if(x<hm(day.sr)-1||x>hm(day.ss)+0.5)return;
     const per=MODELS.map(([m,n])=>{const e=evalModel(h,m,i,base,zt);return e&&Object.assign(e,{n})}).filter(Boolean);
     const c=combine(per);if(!c)return;
-    const jd=judge(c,zt,s.ori,L,x);if(!light)jd.st='n';
+    const jd=judge(c,zt,s.ori,L,x,s.rng);if(!light)jd.st='n';
     day.hours.push({t,x,c,per,...jd});
   });
   days.forEach(day=>{
@@ -508,6 +581,7 @@ document.addEventListener('touchend',e=>{if(tx==null)return;const dx=e.changedTo
 
 ui();
 if(res&&res.raw){try{rerun()}catch(e){}if(Date.now()-res.at>3*3600e3)go(false)}else go(false);
+if(shared)setTimeout(()=>toast('Despegue compartido cargado. Guárdalo en la pestaña Despegue.'),600);
 if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});
 }
 </script>
