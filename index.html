@@ -74,6 +74,12 @@ header .grow{flex:1}
 .reco b{font-weight:600}
 .facts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-top:12px}
 .fact{background:var(--box);border-radius:12px;padding:8px 10px}
+.rango{margin-top:12px;background:var(--box);border-radius:12px;padding:10px 12px}
+.rango h4{margin:0 0 6px;font-size:15px}.rango p{margin:6px 0 0;font-size:14px;line-height:1.4}
+.rbar{display:flex;gap:2px;margin-top:4px}.rbar div{flex:1;text-align:center;font-size:10px;opacity:.85}
+.rbar i{display:block;height:14px;border-radius:3px;margin-bottom:2px}
+.rf{background:#1e7f45}.rc{background:#e0a100}.rt{background:#d23b2b}.rk{background:#8a94a6}.rs{background:transparent;border:1px dashed #8a94a6}
+.rleg{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:12px;margin-top:6px}.rleg span{display:flex;align-items:center;gap:4px}.rleg i{width:12px;height:12px;border-radius:3px;display:inline-block}
 .fact small{display:block;font-size:12px;color:var(--mut)}
 .fact b{font:700 20px "Barlow Condensed",sans-serif}
 @media(max-width:420px){.facts{grid-template-columns:repeat(2,minmax(0,1fr))}}
@@ -89,6 +95,7 @@ header .grow{flex:1}
     <div class="verdict"><div class="vb n" id="vBadge">…</div><div><h2 id="vTitle">Cargando</h2><p id="vWin"></p></div></div>
     <p class="reco" id="vReco">Consultando ECMWF, GFS e ICON para tu despegue.</p>
     <div class="facts" id="vFacts"></div>
+    <div class="rango" id="vRange"></div>
   </div>
 
 <style>
@@ -482,7 +489,8 @@ function judge(c,zt,ori,L,hr,rng=RNG){
   else if(c.ws<2.3)tp='Térmica moderada · vuelo local';
   else if(c.ws<3.0)tp=gain>1000?'Térmica buena · posible distancia (XC)':'Térmica buena · techo limitado';
   else tp='Térmica fuerte y turbulenta';
-  return{st,R,Y,tp,gain,w:Math.max(0,c.ws-1)};
+  const rel=calm?'calma':ori<0||diff<=rng?'frente':diff<=cross?'cruzado':'cola';
+  return{st,R,Y,tp,gain,rel,w:Math.max(0,c.ws-1)};
 }
 
 /* ---------- interpretación ---------- */
@@ -491,17 +499,44 @@ function frText(f){
   const lead=f.st==='g'?'Buena franja para volar.':f.st==='y'?'Se puede volar con precaución.':'No conviene volar.';
   const air=Math.round(f.w*10)/10>=0.3?`Térmicas de hasta ${ms(f.w)} de ascenso, techo cerca de ${r(f.ceil)} m (${r(Math.max(0,f.ceil-f.zt))} m sobre el despegue).`:'Sin térmica útil: el aire no sube lo suficiente.';
   const wind=`Viento en el despegue ${f.d} ${r(f.smin)===r(f.smax)?'de '+r(f.smin):'de '+r(f.smin)+' a '+r(f.smax)} km/h, rachas hasta ${r(f.gmax)}.`;
-  const why=f.why.length?` Ojo con: ${f.why.join(', ')}.`:'';
+  const R=f.rel,ok=R.frente+R.calma,rel=site.ori<0?'':` Respecto de tu rango seguro: ${R.frente===R.n?'el viento entra de frente todo el tramo':ok===R.n?'viento de frente o en calma todo el tramo':R.cola>=R.n/2?`viento de cola en ${R.cola} de ${R.n} horas`:R.cruzado+R.cola===R.n?'el viento queda fuera del rango (cruzado) todo el tramo':`de frente o calma ${ok} de ${R.n} horas, el resto ${R.cola?'cruzado o de cola':'cruzado'}`}.`;
+  const why=rel+(f.why.length?` Ojo con: ${f.why.join(', ')}.`:'');
   const tip=f.st==='r'?' Mejor esperar otra franja u otro día.':f.st==='y'?' Despega solo si en terreno lo ves laminar y de frente.':f.w>=1.3?' Buena para ganar altura y hacer vuelo local.':' Ideal para un vuelo tranquilo.';
   return `${lead} ${air} ${wind}${why}${tip}`;
 }
 function dayReco(d,zt){
+  return dayReco0(d,zt)+(site.ori<0?'':` <span class="small">(Evaluado con tu rango seguro ${n360(site.ori-site.rng)}°–${n360(site.ori+site.rng)}°.)</span>`)}
+function dayReco0(d,zt){
   const win=d.win.map(w=>hh(w[0])+' y '+hh(w[1]));
   const best=d.fr.slice().sort((a,b)=>({g:0,y:1,r:2}[a.st]-{g:0,y:1,r:2}[b.st])||b.w-a.w)[0];
   const bad=d.fr.filter(f=>f.st==='r').map(f=>f.n.toLowerCase());
   if(d.v==='g')return `<b>Ve a volar.</b> La mejor ventana es entre ${win[0]}${best?`, sobre todo ${best.n.toLowerCase()} (${best.tp.toLowerCase()}${best.w>=0.3?', ascensos de hasta '+ms(best.w):''})`:''}.${bad.length?` Evita ${bad.join(' y ')}.`:''}`;
   if(d.v==='y')return `<b>Se puede, con ojo.</b> Hay ventana entre ${win[0]||'algunas horas'}, pero con avisos. ${best?`Lo más volable: ${best.n.toLowerCase()} (${best.tp.toLowerCase()}${best.w>=0.3?', hasta '+ms(best.w):''}).`:''}${bad.length?` Evita ${bad.join(' y ')}.`:''} Confirma en el despegue antes de abrir el ala.`;
   return `<b>No vayas a volar.</b> ${d.fr.length?'Ninguna franja junta dos horas seguidas volables.':''} Revisa el día siguiente con la flecha ›.`;
+}
+
+/* tramos horarios que cumplen una condición: "13–18 h y 20–21 h" */
+function spans(H,ok){const out=[];let a=null,b=null;for(const o of H){if(ok(o)){if(a==null)a=o.x;b=o.x+1}else if(a!=null){out.push([a,b]);a=null}}if(a!=null)out.push([a,b]);return out}
+const spTxt=S=>S.map(([a,b])=>`${String(Math.floor(a)).padStart(2,'0')}–${String(Math.floor(b)).padStart(2,'0')} h`).join(' y ');
+function rangeHTML(d){
+  const s=res.site,H=d.hours.filter(o=>o.st!=='n');if(!H.length)return'';
+  if(s.ori<0)return`<h4>Tu despegue: todas las direcciones</h4><p>Sin orientación fija: la recomendación depende solo de la fuerza del viento, las rachas y la térmica.</p>`;
+  const o=s.ori,g=s.rng,lo=n360(o-g),hi=n360(o+g);
+  const fly=spans(H,q=>q.rel==='frente'&&q.st!=='r'),calmFly=spans(H,q=>q.rel==='calma'&&q.st!=='r'),good=spans(H,q=>q.rel==='frente'&&q.st==='g');
+  const cr=spans(H,q=>q.rel==='cruzado'),tl=spans(H,q=>q.rel==='cola'),cm=spans(H,q=>q.rel==='calma');
+  const nf=H.filter(q=>q.rel==='frente').length,nc=H.filter(q=>q.rel==='cola').length;
+  const dom=card(Math.round(mean(H.filter(q=>q.rel!=='calma').map(q=>q.c.d))||0));
+  const cls={frente:'rf',cruzado:'rc',cola:'rt',calma:'rk'};
+  const bar=`<div class="rbar">${d.hours.map(q=>`<div><i class="${q.st==='n'?'rs':cls[q.rel]}" title="${q.t.slice(11)} ${card(q.c.d)} ${r(q.c.s)} km/h"></i>${q.x%2?'':String(Math.floor(q.x)).padStart(2,'0')}</div>`).join('')}</div>`;
+  const leg=`<div class="rleg"><span><i class="rf"></i>De frente</span><span><i class="rc"></i>Cruzado</span><span><i class="rt"></i>De cola</span><span><i class="rk"></i>Calma</span></div>`;
+  let reco;
+  if(good.length)reco=`<b>Despega entre ${spTxt(good)}:</b> el viento entra de frente dentro de tu rango y el resto de las condiciones acompaña.`;
+  else if(fly.length)reco=`<b>Ventana dentro del rango: ${spTxt(fly)}.</b> El viento entra de frente, pero hay avisos (revisa cada franja): confirma en el despegue que esté laminar antes de abrir el ala.`;
+  else if(calmFly.length)reco=`<b>Solo calma en el despegue: ${spTxt(calmFly)}.</b> Sin viento de frente: despegue en carrera, apto para planeo o vuelo suave.`;
+  else if(nc>=H.length/2)reco=`<b>No despegues aquí hoy:</b> el viento viene de cola (${dom}) la mayor parte del día. Un despegue orientado al ${dom} sería el adecuado.`;
+  else reco=`<b>El viento no entra en tu rango</b> en horas volables (predomina ${dom}). Espera otro día o elige un despegue orientado al ${dom}.`;
+  const det=[good.length&&fly.length?`Con avisos, también de frente: ${spTxt(fly)}`:'',cr.length?`Cruzado: ${spTxt(cr)}`:'',tl.length?`De cola: ${spTxt(tl)}`:'',cm.length?`Calma (menos de 6 km/h): ${spTxt(cm)}`:''].filter(Boolean).join(' · ');
+  return`<h4>Tu rango seguro: ${card(o)} ${n360(o)}° ± ${g}° (${lo}°–${hi}°)</h4>${bar}${leg}<p>${reco}</p>${det?`<p>${det}. De frente en ${nf} de ${H.length} horas de luz.</p>`:''}`;
 }
 
 function analyze(){
@@ -527,7 +562,8 @@ function analyze(){
       const cnt=k=>o.filter(q=>q.st===k).length;const st=cnt('g')>=Math.ceil(o.length/2)?'g':cnt('r')>o.length/2?'r':'y';
       const tps={};o.forEach(q=>tps[q.tp]=(tps[q.tp]||0)+1);const tp=Object.entries(tps).sort((p,q)=>q[1]-p[1])[0][0];
       const why={};o.forEach(q=>[...q.R,...q.Y].forEach(w=>{const k=w.replace(/ \(.*\)/,'');why[k]=(why[k]||0)+1}));
-      return{n,st,tp,zt,from:o[0].x,to:o[o.length-1].x+1,smin:Math.min(...o.map(q=>q.c.s)),smax:Math.max(...o.map(q=>q.c.s)),gmax:Math.max(...o.map(q=>q.c.g)),d:card(o[Math.floor(o.length/2)].c.d),ceil:Math.max(...o.map(q=>q.c.ceil)),w:Math.max(...o.map(q=>q.w)),why:Object.entries(why).sort((p,q)=>q[1]-p[1]).slice(0,3).map(p=>p[0])}}).filter(Boolean);
+      const rc=k=>o.filter(q=>q.rel===k).length;
+      return{n,st,tp,zt,rel:{frente:rc('frente'),calma:rc('calma'),cruzado:rc('cruzado'),cola:rc('cola'),n:o.length},from:o[0].x,to:o[o.length-1].x+1,smin:Math.min(...o.map(q=>q.c.s)),smax:Math.max(...o.map(q=>q.c.s)),gmax:Math.max(...o.map(q=>q.c.g)),d:card(o[Math.floor(o.length/2)].c.d),ceil:Math.max(...o.map(q=>q.c.ceil)),w:Math.max(...o.map(q=>q.w)),why:Object.entries(why).sort((p,q)=>q[1]-p[1]).slice(0,3).map(p=>p[0])}}).filter(Boolean);
     const mid=H.filter(q=>q.x>=11&&q.x<18),cv=mean(mid.map(q=>Math.max(q.c.cm||0,q.c.ch||0))),low=mean(mid.map(q=>q.c.cl||0));
     const best=mid.length?mid.reduce((a,b)=>b.c.ws>a.c.ws?b:a):null,sa=H.length?H.reduce((a,b)=>b.c.sa>a.c.sa?b:a):null;
     day.top=H.length?Math.max(...H.map(q=>q.c.ceil)):null;day.wmax=H.length?Math.max(...H.map(q=>q.w)):0;day.samax=sa?sa.c.sa:null;day.dsa=sa?card(sa.c.da):'';day.cv=cv;
@@ -565,6 +601,7 @@ function render(){
   $('#vTitle').textContent=WORD[d.v];
   $('#vWin').textContent=d.win.length?'Mejor ventana: '+d.win.map(w=>hh(w[0])+'–'+hh(w[1])).join(' y '):'Sin ventana clara';
   $('#vReco').innerHTML=dayReco(d,s.alt);
+  $('#vRange').innerHTML=rangeHTML(d);
   $('#vFacts').innerHTML=[['Ascenso máx.',ms(d.wmax)],['Techo',r(d.top)+' m'],['Viento arriba',`${d.dsa} ${r(d.samax)}`],['Nubes',d.cv>80?'Cubierto':d.cv>45?'Velo':'Despejado']].map(([a,b])=>`<div class="fact"><small>${a}</small><b>${b}</b></div>`).join('');
   $('#strip').innerHTML=d.hours.map((o,k)=>{const hgt=o.st==='g'?44:o.st==='y'?28:o.st==='r'?13:6;
     return`<button class="hr${hourSel===k?' on':''}" role="listitem" data-h="${k}" aria-label="${o.t.slice(11)}: ${o.st==='n'?'sin luz':WORD[o.st]}, viento ${r(o.c.s)} km/h, ascenso ${ms(o.w)}"><small>${o.t.slice(11,13)}h</small><div class="bw"><div class="bar ${o.st}" style="height:${hgt}px"></div></div><span class="ar" style="transform:rotate(${r(o.c.d)}deg)">↓</span><b>${r(o.c.s)}</b><small>(${r(o.c.g)})</small><small>${o.w>0?o.w.toFixed(1).replace('.',','):'0'}</small></button>`}).join('');
