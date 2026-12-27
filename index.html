@@ -191,6 +191,7 @@ label input,label select{display:block;width:100%;margin-top:4px;min-height:44px
 .rose text{font:700 13px Inter,sans-serif}
 .dirlab span{display:block;transform:translate(-50%,-50%);background:#0b2236e0;color:#fff;font:700 12px Inter,sans-serif;padding:2px 7px;border-radius:8px;white-space:nowrap;width:max-content}
 .dirlab.edge span{background:#1e7f45d9;font-size:11px}
+.tiph span{display:grid;place-items:center;width:44px;height:44px;border-radius:50%;background:#ff5a36;color:#fff;border:3px solid #fff;box-shadow:0 2px 8px #0006;font-size:17px;line-height:1;cursor:grab;touch-action:none}
 .toast{position:fixed;left:50%;bottom:88px;transform:translateX(-50%);background:#0b2236;color:#fff;padding:10px 16px;border-radius:12px;font-size:14px;z-index:20;max-width:90vw;text-align:center}
 </style>
   <div id="map" role="application" aria-label="Mapa para marcar despegue y aterrizaje"></div>
@@ -217,7 +218,7 @@ label input,label select{display:block;width:100%;margin-top:4px;min-height:44px
     </div>
     <div class="chips" id="chips"></div>
     <button class="go" id="bGo">Analizar este despegue</button>
-    <p class="small">Toca el mapa para mover el despegue (D). El aterrizaje (A) es opcional: con él la app calcula la térmica desde el valle y el viento a la altura real del despegue.</p>
+    <p class="small">Arrastra la punta naranja de la flecha (▲) para apuntar el frente del despegue: los grados se corrigen solos. Toca el mapa para mover el despegue (D). El aterrizaje (A) es opcional: con él la app calcula la térmica desde el valle y el viento a la altura real del despegue.</p>
   </div>
 </section>
 </main>
@@ -312,17 +313,30 @@ let sectorLayer=null;
 const dest=(lat,lon,b,m)=>[lat+m*Math.cos(rad(b))/111320,lon+m*Math.sin(rad(b))/(111320*Math.cos(rad(lat)))];
 const fan=(a,b,m)=>{const p=[[site.lat,site.lon]];for(let x=a;x<=b+0.01;x+=Math.max(1,(b-a)/24))p.push(dest(site.lat,site.lon,x,m));return p};
 const n360=d=>((Math.round(d)%360)+360)%360;
+/* La punta de la flecha se arrastra: al soltarla, el frente del despegue queda en esa dirección */
+let hTip=null,dragging=false;
+const bearing=ll=>n360(Math.atan2((ll.lng-site.lon)*Math.cos(rad(site.lat)),ll.lat-site.lat)*180/Math.PI);
+const tipIcon=o=>L.divIcon({className:'tiph',html:`<span style="transform:rotate(${o}deg)" aria-label="Arrastra para orientar el frente">▲</span>`,iconSize:[44,44],iconAnchor:[22,22]});
+function makeTip(){
+  hTip=L.marker([site.lat,site.lon],{draggable:true,zIndexOffset:1000,keyboard:false,title:'Arrastra la punta para orientar el frente',icon:tipIcon(site.ori)});
+  hTip.on('dragstart',()=>{dragging=true});
+  hTip.on('drag',e=>{site.ori=bearing(e.target.getLatLng());$('#sDeg').value=site.ori;$('#sOri').value=(Math.round(site.ori/45)%8)*45;$('#sOrient').innerHTML=orientTxt();drawSector()});
+  hTip.on('dragend',e=>{dragging=false;setOri(bearing(e.target.getLatLng()))});
+}
 function drawSector(){
   if(!map||!sectorLayer)return;sectorLayer.clearLayers();
+  if(!hTip)makeTip();
+  if(site.ori<0){if(map.hasLayer(hTip))map.removeLayer(hTip)}else if(!map.hasLayer(hTip))hTip.addTo(map);
   const m=Math.max(150,Math.min(5000,40075016*Math.cos(rad(site.lat))/Math.pow(2,map.getZoom()+8)*80)),lbl=(ll,t,c)=>L.marker(ll,{interactive:false,keyboard:false,icon:L.divIcon({className:'dirlab'+(c?' '+c:''),html:`<span>${t}</span>`,iconSize:[0,0]})}).addTo(sectorLayer);
   if(site.ori<0){L.circle([site.lat,site.lon],{radius:m,color:'#1e7f45',weight:2,fillColor:'#1e7f45',fillOpacity:.15,dashArray:'6 6',interactive:false}).addTo(sectorLayer);lbl(dest(site.lat,site.lon,0,m*1.2),'Despega en todas las direcciones');return}
   const o=site.ori,g=site.rng;
   L.polygon(fan(o+g,o+g+45,m*.85),{color:'#b07800',weight:1,fillColor:'#e0a100',fillOpacity:.14,interactive:false}).addTo(sectorLayer);
   L.polygon(fan(o-g-45,o-g,m*.85),{color:'#b07800',weight:1,fillColor:'#e0a100',fillOpacity:.14,interactive:false}).addTo(sectorLayer);
   L.polygon(fan(o-g,o+g,m),{color:'#1e7f45',weight:2,fillColor:'#1e7f45',fillOpacity:.22,interactive:false}).addTo(sectorLayer);
-  const tip=dest(site.lat,site.lon,o,m*1.35),h1=dest(tip[0],tip[1],o+150,m*.18),h2=dest(tip[0],tip[1],o-150,m*.18);
-  L.polyline([[site.lat,site.lon],tip],{color:'#ff5a36',weight:5,interactive:false}).addTo(sectorLayer);
-  L.polygon([tip,h1,h2],{color:'#ff5a36',weight:1,fillColor:'#ff5a36',fillOpacity:1,interactive:false}).addTo(sectorLayer);
+  const tip=dest(site.lat,site.lon,o,m*1.35);
+  L.polyline([[site.lat,site.lon],dragging?[hTip.getLatLng().lat,hTip.getLatLng().lng]:tip],{color:'#ff5a36',weight:5,interactive:false}).addTo(sectorLayer);
+  if(!dragging)hTip.setLatLng(tip);
+  const sp=hTip.getElement&&hTip.getElement()?.querySelector('span');if(sp)sp.style.transform=`rotate(${o}deg)`;
   lbl(dest(site.lat,site.lon,o,m*1.95),`Frente ${card(o)} ${n360(o)}°`);
   lbl(dest(site.lat,site.lon,o-g,m*1.08),`${n360(o-g)}°`,'edge');lbl(dest(site.lat,site.lon,o+g,m*1.08),`${n360(o+g)}°`,'edge');
 }
