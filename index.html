@@ -178,6 +178,10 @@ thead th{color:var(--mut);font-weight:600}
 .seg{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 10px}
 .seg button{flex:1 1 auto;min-height:44px;padding:8px 12px;border-radius:10px;border:1px solid var(--line);background:var(--card);font-size:14px;font-weight:600}
 .seg button.on{background:#1f63c6;color:#fff;border-color:#1f63c6}
+.rot{display:flex;gap:6px;align-items:center;margin:0 0 10px}.rot button{flex:1;min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--card);font-size:14px;font-weight:600;color:inherit;touch-action:manipulation}
+.rot b{min-width:52px;text-align:center;font-size:17px;font-variant-numeric:tabular-nums}
+.leaflet-marker-icon.tiph,.leaflet-marker-icon.pin{touch-action:none;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+.seg button,.rot button{-webkit-tap-highlight-color:transparent}
 .grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
 label{display:block;font-size:13px;color:var(--mut);font-weight:600}
 label input,label select{display:block;width:100%;margin-top:4px;min-height:44px;padding:8px 10px;border-radius:10px;border:1px solid var(--line);background:var(--bg)}
@@ -206,6 +210,12 @@ label input,label select{display:block;width:100%;margin-top:4px;min-height:44px
     <div class="seg" role="group" aria-label="Qué marcar al tocar el mapa">
       <button id="mDesp" class="on">Tocar = despegue</button>
       <button id="mAter">Tocar = aterrizaje</button>
+      <button id="mFren">Tocar = frente</button>
+    </div>
+    <div class="rot" role="group" aria-label="Girar el frente del despegue">
+      <button id="rM15" aria-label="Girar 15 grados a la izquierda">⟲ 15°</button><button id="rM5" aria-label="Girar 5 grados a la izquierda">⟲ 5°</button>
+      <b id="rVal">225°</b>
+      <button id="rP5" aria-label="Girar 5 grados a la derecha">5° ⟳</button><button id="rP15" aria-label="Girar 15 grados a la derecha">15° ⟳</button>
     </div>
     <div class="grid2">
       <label>Nombre del sitio<input id="sName" autocomplete="off"></label>
@@ -225,7 +235,7 @@ label input,label select{display:block;width:100%;margin-top:4px;min-height:44px
     </div>
     <div class="chips" id="chips"></div>
     <button class="go" id="bGo">Analizar este despegue</button>
-    <p class="small">Arrastra la punta naranja de la flecha (▲) para apuntar el frente del despegue: los grados se corrigen solos. Toca el mapa para mover el despegue (D). El aterrizaje (A) es opcional: con él la app calcula la térmica desde el valle y el viento a la altura real del despegue.</p>
+    <p class="small">Para orientar el frente: arrastra la punta naranja (▲), o elige «Tocar = frente» y toca el mapa hacia donde mira el despegue, o gira con ⟲ ⟳. Los grados se corrigen solos. El aterrizaje (A) es opcional: con él la app calcula la térmica desde el valle y el viento a la altura real del despegue.</p>
   </div>
 </section>
 </main>
@@ -311,7 +321,7 @@ function initMap(){
   sectorLayer=L.layerGroup().addTo(map);
   mD=L.marker([site.lat,site.lon],{icon:icon('#ff5a36','D'),draggable:true,zIndexOffset:500}).addTo(map);
   mD.on('dragend',()=>setDesp(mD.getLatLng()));
-  map.on('click',e=>mode==='d'?setDesp(e.latlng):setLand(e.latlng));
+  map.on('click',e=>mode==='d'?setDesp(e.latlng):mode==='f'?setOri(bearing(e.latlng)):setLand(e.latlng));
   map.on('zoomend',drawSector);
   drawLand();drawSector();
 }
@@ -375,17 +385,23 @@ function ui(){
   $('#sFacts').innerHTML=f.join('');
   $('#chips').innerHTML=sites.map((s,i)=>`<span class="chip"><button data-i="${i}">${esc(s.name)}</button><button class="x" data-x="${i}" aria-label="Borrar ${esc(s.name)}">×</button></span>`).join('');
   $('#lWindy').href=`https://www.windy.com/${site.lat}/${site.lon}?${site.lat},${site.lon},12`;
-  $('#mDesp').classList.toggle('on',mode==='d');$('#mAter').classList.toggle('on',mode==='a');
+  $('#mDesp').classList.toggle('on',mode==='d');$('#mAter').classList.toggle('on',mode==='a');$('#mFren').classList.toggle('on',mode==='f');
+  $('.rot').style.display=site.ori<0?'none':'';$('#rVal').textContent=site.ori<0?'':n360(site.ori)+'°';
   $('#hSite').textContent=(res?res.site.name:site.name)||'Pronóstico de parapente';
 }
 $('#mDesp').onclick=()=>{mode='d';ui()};
 $('#mAter').onclick=()=>{mode='a';ui()};
+$('#mFren').onclick=()=>{mode='f';if(site.ori<0)setOri(225);ui();toast('Toca en el mapa hacia dónde mira el despegue.')};
+[['rM15',-15],['rM5',-5],['rP5',5],['rP15',15]].forEach(([id,d])=>$('#'+id).onclick=()=>{if(site.ori>=0)setOri(n360(site.ori+d))});
 $('#sName').oninput=e=>{site.name=e.target.value;store('site',site)};
 function setOri(o,g){site.ori=o;if(g!=null)site.rng=g;store('site',site);ui();if(res){res.site.ori=site.ori;res.site.rng=site.rng;rerun()}}
 $('#sOri').onchange=e=>setOri(+e.target.value);
 $('#sDeg').onchange=e=>{const v=parseFloat(e.target.value);if(!isNaN(v))setOri(n360(v))};
 $('#sRng').onchange=e=>{const v=parseFloat(e.target.value);if(!isNaN(v))setOri(site.ori,Math.min(90,Math.max(10,Math.round(v))))};
 /* Compartir: la app sola o con tu despegue cargado */
+/* En iPhone no hay botón de instalar: se explica una vez cómo dejarla en la pantalla de inicio */
+setTimeout(()=>{const ios=/iPhone|iPad|iPod/.test(navigator.userAgent),app=navigator.standalone||matchMedia('(display-mode: standalone)').matches;
+  if(ios&&!app&&!load('iosTip',false)){store('iosTip',true);toast('En iPhone: abre este enlace en Safari, toca Compartir (cuadro con flecha ↑) y luego «Agregar a inicio».')}},2500);
 function toast(t){const d=document.createElement('div');d.className='toast';d.textContent=t;document.body.appendChild(d);setTimeout(()=>d.remove(),3500)}
 function siteUrl(s){const u=new URL(location.origin+location.pathname);u.searchParams.set('n',s.name||'Despegue');u.searchParams.set('lat',s.lat);u.searchParams.set('lon',s.lon);u.searchParams.set('ori',s.ori<0?-1:n360(s.ori));u.searchParams.set('rng',s.rng);
   if(s.land){u.searchParams.set('la',s.land.lat);u.searchParams.set('lo',s.land.lon)}return u.toString()}
